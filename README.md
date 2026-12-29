@@ -36,11 +36,12 @@ I deeply apologize; this was slop-coded with Claude Sonnet 5.6. I'm not a real d
 
 ![Example Number](assets/example_number.png)
 
-Near the end of `main.c`, comment/uncomment these to switch between the time and number pickers:
+Near the end of `main.c`, comment/uncomment these to switch between the time, number, and duration pickers:
 
 ```c
   picker_window *picker = prv_create_time_picker();
   //picker_window *picker = prv_create_number_picker();
+  //picker_window *picker = prv_create_duration_picker();
 ```
 
 ## Building and Running
@@ -74,8 +75,8 @@ pebble emu-time-format --format 12h --emulator emery
 | Name | Description | In the code |
 |---|---|---|
 | Label | The text above the picker. | `picker_config.label` |
-| Type | Switches between time or integer number pickers. | `picker_config.type`, can be either `time` or `number`. |
-| Start | A struct that defines where the picker starts. Works for time and numbers. | See examples below.
+| Type | Switches between time, integer number, or duration pickers. | `picker_config.type`, can be `time`, `number`, or `duration`. |
+| Start | A struct that defines where the picker starts. Works for all types. | See examples below.
 | Min and Max | When using a number picker, defines how high, and how low it can go. It wraps around. | `picker_config.min`, `picker_config.max` |
 | Information Header | The label for the text below the picker, a slightly smaller font. | `picker_config.information_header`|
 | Information Body | The text below the picker, usually a preview of the result or similar. | `picker_config.information_body` |
@@ -102,6 +103,14 @@ A number, whose field widens as it gains digits:
 .max = 120,
 ```
 
+A duration of up to 23:59:59, shown as hours, minutes and seconds. Each field
+wraps on its own, and `min` and `max` are ignored:
+
+```c
+.type = picker_type_duration,
+.start = { .duration = 5 * SECONDS_PER_MINUTE },
+```
+
 Text contents and selection color:
 
 ```c
@@ -115,7 +124,7 @@ The result arrives in `complete`, when Select is pressed on the last field:
 
 ```c
 static void prv_complete(const picker_result *result, void *context) {
-  // result->hour and result->minute, or result->number
+  // result->hour and result->minute, result->number, or result->duration
   window_stack_pop(true);
 }
 ```

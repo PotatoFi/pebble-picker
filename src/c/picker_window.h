@@ -4,7 +4,7 @@
 // A full-screen picker. From top to bottom:
 //   status_bar   the clock
 //   label        the text above the picker
-//   picker       a time or a number
+//   picker       a time, a number, or a duration
 //   information  the text below the picker, usually a preview of the result
 
 #pragma once
@@ -18,12 +18,14 @@ typedef struct picker_window picker_window;
 typedef enum picker_type {
   picker_type_time,    // hour and minute, with AM/PM if needed
   picker_type_number,  // a whole number from min to max
+  picker_type_duration,  // hours, minutes and seconds, under 24 hours
 } picker_type;
 
 typedef struct picker_result {
   int hour;    // picker_type_time: 0 to 23, also on a 12h watch
   int minute;  // picker_type_time: 0 to 59
   int number;  // picker_type_number
+  int duration;  // picker_type_duration: total seconds, 0 to 86399
 } picker_result;
 
 typedef struct picker_config {
