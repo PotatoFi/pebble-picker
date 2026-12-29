@@ -114,6 +114,8 @@
 #define FIELD_HOUR 0
 #define FIELD_MINUTE 1
 #define FIELD_AM_PM 2
+// Duration fields start with the same hour and minute
+#define FIELD_SECOND 2
 #define FIELD_TEXT_LENGTH 12  // the longest int and the terminator
 
 // Behavior and animation timing
@@ -144,6 +146,7 @@ struct picker_window {
   picker_result result;
   int num_fields;
   int selected;
+  int number_width;  // picker_type_number, measured when the value changes
 
   // Value change ("bump") animation
   Animation *bump_animation;
@@ -176,6 +179,12 @@ static void prv_get_field_text(const picker_window *picker, int field, char *buf
                                size_t size) {
   if (picker->config.type == picker_type_number) {
     snprintf(buffer, size, "%d", picker->result.number);
+  } else if (picker->config.type == picker_type_duration) {
+    const int duration = picker->result.duration;
+    const int part = (field == FIELD_HOUR)     ? duration / SECONDS_PER_HOUR
+                     : (field == FIELD_MINUTE) ? (duration / SECONDS_PER_MINUTE) % 60
+                                               : duration % SECONDS_PER_MINUTE;
+    snprintf(buffer, size, "%02d", part);
   } else if (field == FIELD_HOUR) {
     int hour = picker->result.hour;
     if (!clock_is_24h_style()) {
@@ -189,11 +198,23 @@ static void prv_get_field_text(const picker_window *picker, int field, char *buf
   }
 }
 
+// Steps one field of a duration. It wraps without carrying into its neighbor.
+static int prv_step_duration(int duration, int field, int delta) {
+  const int unit = (field == FIELD_HOUR)     ? SECONDS_PER_HOUR
+                   : (field == FIELD_MINUTE) ? SECONDS_PER_MINUTE
+                                             : 1;
+  const int count = (field == FIELD_HOUR) ? 24 : 60;
+  const int part = (duration / unit) % count;
+  return duration + (prv_wrap(part + delta, 0, count - 1) - part) * unit;
+}
+
 static void prv_step_result(picker_window *picker, int delta) {
   picker_result *result = &picker->result;
   if (picker->config.type == picker_type_number) {
     result->number = prv_wrap((int64_t)result->number + delta, picker->config.min,
                              picker->config.max);
+  } else if (picker->config.type == picker_type_duration) {
+    result->duration = prv_step_duration(result->duration, picker->selected, delta);
   } else if (picker->selected == FIELD_HOUR) {
     result->hour = prv_wrap(result->hour + delta, 0, 23);
   } else if (picker->selected == FIELD_MINUTE) {
@@ -266,6 +287,27 @@ static void prv_place_information(picker_window *picker) {
                      INFORMATION_BODY_FONT_SIZE);
 }
 
+// A number's field grows with its digits, up to the width of the screen
+static int prv_measure_number_width(const picker_window *picker) {
+  char text[FIELD_TEXT_LENGTH];
+  prv_get_field_text(picker, 0, text, sizeof(text));
+  const int screen_width = layer_get_bounds(window_get_root_layer(picker->window)).size.w;
+  const GSize size = graphics_text_layout_get_content_size(
+      text, fonts_get_system_font(CELL_FONT), GRect(0, 0, 2 * screen_width, CELL_HEIGHT),
+      GTextOverflowModeFill, GTextAlignmentCenter);
+  const int width = size.w + CELL_TEXT_MARGIN;
+  if (width > screen_width) {
+    return screen_width;
+  }
+  return (width > CELL_WIDTH) ? width : CELL_WIDTH;
+}
+
+static void prv_update_number_width(picker_window *picker) {
+  if (picker->config.type == picker_type_number) {
+    picker->number_width = prv_measure_number_width(picker);
+  }
+}
+
 static void prv_update_information(picker_window *picker) {
   snprintf(picker->information_header, PICKER_INFORMATION_LENGTH, "%s",
            picker->config.information_header);
@@ -284,6 +326,7 @@ static void prv_update_information(picker_window *picker) {
 
 static void prv_step(picker_window *picker, int delta) {
   prv_step_result(picker, delta);
+  prv_update_number_width(picker);
   prv_update_information(picker);
   layer_mark_dirty(picker->cells_layer);
 }
@@ -317,21 +360,13 @@ static void prv_finish_animations(picker_window *picker) {
 // Drawing
 
 static int prv_cell_width(const picker_window *picker, int index) {
-  if (picker->config.type == picker_type_time) {
-    return (index == FIELD_AM_PM) ? CELL_AM_PM_WIDTH : CELL_WIDTH;
+  if (picker->config.type == picker_type_number) {
+    return picker->number_width;
   }
-  // A number's field grows with its digits, up to the width of the screen
-  char text[FIELD_TEXT_LENGTH];
-  prv_get_field_text(picker, index, text, sizeof(text));
-  const int screen_width = layer_get_bounds(window_get_root_layer(picker->window)).size.w;
-  const GSize size = graphics_text_layout_get_content_size(
-      text, fonts_get_system_font(CELL_FONT), GRect(0, 0, 2 * screen_width, CELL_HEIGHT),
-      GTextOverflowModeFill, GTextAlignmentCenter);
-  const int width = size.w + CELL_TEXT_MARGIN;
-  if (width > screen_width) {
-    return screen_width;
+  if (picker->config.type == picker_type_time && index == FIELD_AM_PM) {
+    return CELL_AM_PM_WIDTH;
   }
-  return (width > CELL_WIDTH) ? width : CELL_WIDTH;
+  return CELL_WIDTH;
 }
 
 // The fields are centered horizontally as a group
@@ -623,10 +658,13 @@ static void prv_window_load(Window *window) {
   // Read the 12h or 24h setting each time the window opens
   if (picker->config.type == picker_type_number) {
     picker->num_fields = 1;
+  } else if (picker->config.type == picker_type_duration) {
+    picker->num_fields = 3;
   } else {
     picker->num_fields = clock_is_24h_style() ? 2 : 3;
   }
   picker->selected = 0;
+  prv_update_number_width(picker);
   prv_update_information(picker);
 }
 
@@ -658,6 +696,12 @@ picker_window *picker_window_create(const picker_config *config) {
     picker->result.number = picker->config.min;
   } else if (picker->result.number > picker->config.max) {
     picker->result.number = picker->config.max;
+  }
+
+  if (picker->result.duration < 0) {
+    picker->result.duration = 0;
+  } else if (picker->result.duration >= SECONDS_PER_DAY) {
+    picker->result.duration = SECONDS_PER_DAY - 1;
   }
 
   // Strings left out of the config become empty

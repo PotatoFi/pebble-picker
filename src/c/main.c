@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Demo app which shows the time picker by default, or the number picker
-// by changing what code is commented out.
+// Demo app which shows the time picker by default, or the number or duration
+// picker by changing what code is commented out.
 //
 // Everything in this file belongs to the app. The picker itself is in
 // picker_window.c and picker_window.h.
@@ -48,7 +48,7 @@ static void prv_time_complete(const picker_result *result, void *context) {
 
 // Time Picker Setup
 
-__attribute__((unused))  // only one of the two is used
+__attribute__((unused))  // only one of the three is used
 static picker_window *prv_create_time_picker(void) {
   const time_t now = time(NULL);
   const struct tm *local = localtime(&now);
@@ -82,7 +82,7 @@ static void prv_number_complete(const picker_result *result, void *context) {
 
 // Number Picker Setup
 
-__attribute__((unused))  // only one of the two is used
+__attribute__((unused))  // only one of the three is used
 static picker_window *prv_create_number_picker(void) {
   return picker_window_create(&(picker_config) {
     .type = picker_type_number,
@@ -97,12 +97,43 @@ static picker_window *prv_create_number_picker(void) {
   });
 }
 
+// Duration Picker (not shown by default)
+
+// Duration Picker App Code (runs outside of the picker)
+
+// Called as the duration changes, showing it in seconds
+static void prv_duration_get_information(const picker_result *result, char *information_header,
+                                         char *information_body, size_t size, void *context) {
+  snprintf(information_body, size, "%d", result->duration);
+}
+
+// Called when the user finished picking a duration
+static void prv_duration_complete(const picker_result *result, void *context) {
+  APP_LOG(APP_LOG_LEVEL_INFO, "Picked %d seconds", result->duration);
+  window_stack_pop(true);
+}
+
+// Duration Picker Setup
+
+__attribute__((unused))  // only one of the three is used
+static picker_window *prv_create_duration_picker(void) {
+  return picker_window_create(&(picker_config) {
+    .type = picker_type_duration,
+    .start = { .duration = 5 * SECONDS_PER_MINUTE },
+    .label = "Set Timer",
+    .information_header = "Total seconds",
+    .color = GColorJaegerGreen,
+    .get_information = prv_duration_get_information,
+    .complete = prv_duration_complete,
+  });
+}
+
 // Example App
 
 int main(void) {
-  // Use either prv_create_number_picker() or prv_create_time_picker()
-  picker_window *picker = prv_create_time_picker();
-  //picker_window *picker = prv_create_number_picker();
+  //picker_window *picker = prv_create_time_picker();
+  picker_window *picker = prv_create_number_picker();
+  //picker_window *picker = prv_create_duration_picker();
 
   picker_window_push(picker, true);
   app_event_loop();
